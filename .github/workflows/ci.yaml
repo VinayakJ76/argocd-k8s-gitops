@@ -1,0 +1,64 @@
+name: CI - K8s Validations
+
+on:
+  pull_request:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python for yamllint
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install tools (kustomize, kubeconform, kube-linter, conftest, yamllint)
+        run: |
+          set -eux
+          # kustomize
+          curl -sLo /tmp/kustomize.tar.gz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.2/kustomize_v5.4.2_linux_amd64.tar.gz
+          tar -C /usr/local/bin -xzf /tmp/kustomize.tar.gz kustomize
+
+          # kubeconform
+          curl -sLo /tmp/kubeconform.tar.gz https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
+          tar -C /usr/local/bin -xzf /tmp/kubeconform.tar.gz kubeconform
+
+          # kube-linter
+          curl -sLo /usr/local/bin/kube-linter https://github.com/stackrox/kube-linter/releases/download/v0.6.6/kube-linter-linux
+          chmod +x /usr/local/bin/kube-linter
+
+          # conftest (OPA)
+          curl -sLo /usr/local/bin/conftest https://github.com/open-policy-agent/conftest/releases/download/v0.55.0/conftest_linux_amd64
+          chmod +x /usr/local/bin/conftest
+
+          # yamllint
+          pip install --no-cache-dir yamllint
+
+      - name: Render (dev)
+        run: |
+          kustomize build apps/microservice/overlays/dev > policies/conftest/testdata/dev.yaml
+
+      - name: Render (prod)
+        run: |
+          kustomize build apps/microservice/overlays/prod > policies/conftest/testdata/prod.yaml
+
+      - name: kubeconform schema validation
+        run: |
+          kubeconform -strict -summary -ignore-missing-schemas             -schema-location default             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{ .Group }}{{ if .Version }}/{{ .Version }}{{ end }}/{{ .ResourceKind }}.json'             policies/conftest/testdata/dev.yaml policies/conftest/testdata/prod.yaml
+
+      - name: kube-linter best practices
+        run: |
+          kube-linter lint policies/conftest/testdata/dev.yaml policies/conftest/testdata/prod.yaml
+
+      - name: Conftest policy-as-code
+        run: |
+          conftest test policies/conftest/testdata/dev.yaml policies/conftest/testdata/prod.yaml -p policies/conftest/policies
+
+      - name: yamllint
+        run: |
+          yamllint -s .

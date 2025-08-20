@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: microservice-dev
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: REPLACE_WITH_YOUR_REPO_URL
+    targetRevision: HEAD
+    path: apps/microservice/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: microservice-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
